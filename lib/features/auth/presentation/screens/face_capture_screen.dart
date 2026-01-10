@@ -245,6 +245,10 @@ class _FaceCaptureScreenState extends ConsumerState<FaceCaptureScreen>
         result.employeeId!,
         result.employeeName!,
       );
+      
+      // Update check-in time
+      ref.read(checkInTimeProvider.notifier).state = result.clockInTime;
+      
       await Future.delayed(const Duration(seconds: 2));
       if (mounted) {
         context.go('/home');

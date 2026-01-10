@@ -392,6 +392,43 @@ class FaceLockApiService {
       throw Exception('Failed to get attendance history');
     }
   }
+
+  /// Create new employee
+  Future<Employee> createEmployee({
+    required String employeeId,
+    required String fullName,
+    String? department,
+    String? position,
+  }) async {
+    try {
+      final response = await _dio.post(
+        '/users/',
+        data: {
+          'employee_id': employeeId,
+          'full_name': fullName,
+          'department': department,
+          'position': position,
+        },
+      );
+      return Employee.fromJson(response.data);
+    } catch (e) {
+      if (e is DioException) {
+         throw Exception(e.response?.data['detail'] ?? 'Failed to create employee');
+      }
+      throw Exception('Failed to create employee: $e');
+    }
+  }
+
+  /// Delete employee
+  Future<bool> deleteEmployee(String employeeId) async {
+    try {
+      await _dio.delete('/users/$employeeId');
+      return true;
+    } catch (e) {
+      print('Delete employee error: $e');
+      return false;
+    }
+  }
 }
 
 /// Global instance

@@ -42,6 +42,143 @@ class _EmployeeSelectScreenState extends ConsumerState<EmployeeSelectScreen> {
     }
   }
 
+  Future<void> _deleteEmployee(Employee employee) async {
+    final success = await faceLockApi.deleteEmployee(employee.employeeId);
+    if (success) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Employee deleted successfully')),
+        );
+        _loadEmployees();
+      }
+    } else {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Failed to delete employee')),
+        );
+      }
+    }
+  }
+
+  void _showAddEmployeeDialog() {
+    final idController = TextEditingController();
+    final nameController = TextEditingController();
+    final deptController = TextEditingController();
+    
+    showDialog(
+      context: context,
+      builder: (context) => AlertDialog(
+        backgroundColor: const Color(0xFF1A1A2E),
+        title: const Text('Add New Employee', style: TextStyle(color: Colors.white)),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            TextField(
+              controller: idController,
+              style: const TextStyle(color: Colors.white),
+              decoration: const InputDecoration(
+                labelText: 'Employee ID (e.g. EMP006)',
+                labelStyle: TextStyle(color: Colors.grey),
+                enabledBorder: UnderlineInputBorder(borderSide: BorderSide(color: Colors.grey)),
+              ),
+            ),
+            const SizedBox(height: 16),
+            TextField(
+              controller: nameController,
+              style: const TextStyle(color: Colors.white),
+              decoration: const InputDecoration(
+                labelText: 'Full Name',
+                labelStyle: TextStyle(color: Colors.grey),
+                enabledBorder: UnderlineInputBorder(borderSide: BorderSide(color: Colors.grey)),
+              ),
+            ),
+            const SizedBox(height: 16),
+            TextField(
+              controller: deptController,
+              style: const TextStyle(color: Colors.white),
+              decoration: const InputDecoration(
+                labelText: 'Department',
+                labelStyle: TextStyle(color: Colors.grey),
+                enabledBorder: UnderlineInputBorder(borderSide: BorderSide(color: Colors.grey)),
+              ),
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => context.pop(),
+            child: const Text('Cancel'),
+          ),
+          ElevatedButton(
+            onPressed: () async {
+              if (idController.text.isEmpty || nameController.text.isEmpty) {
+                 ScaffoldMessenger.of(context).showSnackBar(
+                  const SnackBar(content: Text('ID and Name are required')),
+                );
+                return;
+              }
+              
+              Navigator.pop(context); // Close dialog
+              
+              // Show loading
+              setState(() => _isLoading = true);
+              
+              try {
+                await faceLockApi.createEmployee(
+                  employeeId: idController.text,
+                  fullName: nameController.text,
+                  department: deptController.text,
+                );
+                
+                if (mounted) {
+                   ScaffoldMessenger.of(context).showSnackBar(
+                    const SnackBar(content: Text('Employee created successfully')),
+                  );
+                  _loadEmployees();
+                }
+              } catch (e) {
+                if (mounted) {
+                  setState(() => _isLoading = false);
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    SnackBar(content: Text(e.toString())),
+                  );
+                }
+              }
+            },
+            child: const Text('Add'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  void _confirmDelete(Employee employee) {
+    showDialog(
+      context: context,
+      builder: (context) => AlertDialog(
+        backgroundColor: const Color(0xFF1A1A2E),
+        title: const Text('Delete Employee', style: TextStyle(color: Colors.white)),
+        content: Text(
+          'Are you sure you want to delete ${employee.fullName}? This will also remove their face data.',
+          style: TextStyle(color: Colors.white.withOpacity(0.7)),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => context.pop(),
+            child: const Text('Cancel'),
+          ),
+          TextButton(
+             onPressed: () {
+              context.pop();
+              _deleteEmployee(employee);
+            },
+            child: const Text('Delete', style: TextStyle(color: Colors.red)),
+          ),
+        ],
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
@@ -67,6 +204,12 @@ class _EmployeeSelectScreenState extends ConsumerState<EmployeeSelectScreen> {
       ),
       body: SafeArea(
         child: _buildBody(),
+      ),
+      floatingActionButton: FloatingActionButton.extended(
+        onPressed: _showAddEmployeeDialog,
+        backgroundColor: const Color(0xFF6366F1),
+        icon: const Icon(Icons.add),
+        label: const Text('Add Employee'),
       ),
     );
   }
@@ -175,9 +318,11 @@ class _EmployeeSelectScreenState extends ConsumerState<EmployeeSelectScreen> {
     final bool hasface = employee.hasFaceRegistered;
     
     return GestureDetector(
-      onTap: () {
+      onTap: () async {
         // Navigate to face capture screen
-        context.push('/register-face/${employee.employeeId}');
+        await context.push('/register-face/${employee.employeeId}');
+        // Refresh list when returning to checking update status
+        _loadEmployees();
       },
       child: Container(
         padding: const EdgeInsets.all(16),
@@ -276,6 +421,16 @@ class _EmployeeSelectScreenState extends ConsumerState<EmployeeSelectScreen> {
                   ),
                 ],
               ),
+            ),
+            
+            // Delete button
+            const SizedBox(width: 8),
+            IconButton(
+              icon: Icon(
+                Icons.delete_outline,
+                color: Colors.white.withOpacity(0.3),
+              ),
+              onPressed: () => _confirmDelete(employee),
             ),
           ],
         ),

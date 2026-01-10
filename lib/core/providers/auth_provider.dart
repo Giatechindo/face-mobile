@@ -136,3 +136,6 @@ final currentEmployeeIdProvider = Provider<String?>((ref) {
   final authState = ref.watch(authProvider);
   return authState.currentEmployee?.employeeId;
 });
+
+final checkInTimeProvider = StateProvider<DateTime?>((ref) => null);
+final checkOutTimeProvider = StateProvider<DateTime?>((ref) => null);
