@@ -16,7 +16,7 @@ class ApiConfig {
 
 /// Response models
 class Employee {
-  final int id;
+  final String id;  // UUID from backend
   final String employeeId;
   final String fullName;
   final String? email;
@@ -38,7 +38,7 @@ class Employee {
 
   factory Employee.fromJson(Map<String, dynamic> json) {
     return Employee(
-      id: json['id'],
+      id: json['id'].toString(),  // UUID comes as string
       employeeId: json['employee_id'],
       fullName: json['full_name'],
       email: json['email'],
@@ -54,7 +54,7 @@ class FaceRegisterResult {
   final bool success;
   final String message;
   final String employeeId;
-  final int? faceEncodingId;
+  final String? faceEncodingId;  // UUID from backend
 
   FaceRegisterResult({
     required this.success,
@@ -68,7 +68,7 @@ class FaceRegisterResult {
       success: json['success'] ?? false,
       message: json['message'] ?? '',
       employeeId: json['employee_id'] ?? '',
-      faceEncodingId: json['face_encoding_id'],
+      faceEncodingId: json['face_encoding_id']?.toString(),
     );
   }
 }
@@ -165,7 +165,7 @@ class ClockOutResult {
 }
 
 class AttendanceRecord {
-  final int id;
+  final String id;  // UUID from backend
   final String? employeeId;
   final String? employeeName;
   final DateTime clockIn;
@@ -183,7 +183,7 @@ class AttendanceRecord {
 
   factory AttendanceRecord.fromJson(Map<String, dynamic> json) {
     return AttendanceRecord(
-      id: json['id'],
+      id: json['id'].toString(),  // UUID comes as string
       employeeId: json['employee_id'],
       employeeName: json['employee_name'],
       clockIn: DateTime.parse(json['clock_in']),
@@ -390,6 +390,17 @@ class FaceLockApiService {
     } catch (e) {
       print('Get history error: $e');
       throw Exception('Failed to get attendance history');
+    }
+  }
+
+  /// Get attendance status for today
+  Future<Map<String, dynamic>> getTodayStatus(String employeeId) async {
+    try {
+      final response = await _dio.get('/attendance/status/$employeeId');
+      return response.data;
+    } catch (e) {
+      print('Error getting status: $e');
+      return {};
     }
   }
 

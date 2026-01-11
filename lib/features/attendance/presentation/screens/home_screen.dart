@@ -1,8 +1,11 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:intl/intl.dart';
 import '../../../../core/providers/auth_provider.dart';
+import '../../../../core/services/api_service.dart';
+import '../../../../core/services/location_service.dart';
 
 class HomeScreen extends ConsumerStatefulWidget {
   const HomeScreen({super.key});
@@ -12,17 +15,180 @@ class HomeScreen extends ConsumerStatefulWidget {
 }
 
 class _HomeScreenState extends ConsumerState<HomeScreen> {
-  bool _isClockedIn = false;
-  DateTime? _clockInTime;
+  
+  @override
+  void initState() {
+    super.initState();
+    _checkStatus();
+  }
+  
+  Future<void> _checkStatus() async {
+    // Restore status if employee is logged in
+    final employeeId = ref.read(currentEmployeeIdProvider);
+    if (employeeId != null) {
+      try {
+        final status = await faceLockApi.getTodayStatus(employeeId);
+        if (status['clock_in_time'] != null) {
+          final clockIn = DateTime.parse(status['clock_in_time']);
+          ref.read(checkInTimeProvider.notifier).state = clockIn;
+        }
+        if (status['clock_out_time'] != null) {
+           final clockOut = DateTime.parse(status['clock_out_time']);
+           ref.read(checkOutTimeProvider.notifier).state = clockOut;
+        }
+      } catch (e) {
+        print("Error checking status: $e");
+      }
+    }
+  }
 
-  void _handleClockInOut() {
-    if (_isClockedIn) {
+  void _handleClockInOut(bool isClockedIn) {
+    if (isClockedIn) {
       // Go to clock-out with face verification
       context.push('/clock-out');
     } else {
       // Go to clock-in with face verification
       context.push('/clock-in');
     }
+  }
+
+  void _showLocationDialog() async {
+    HapticFeedback.lightImpact();
+    
+    // Show loading dialog
+    showDialog(
+      context: context,
+      barrierDismissible: false,
+      builder: (context) => const Center(
+        child: CircularProgressIndicator(color: Color(0xFF6366F1)),
+      ),
+    );
+    
+    try {
+      final position = await locationService.getCurrentPosition();
+      
+      if (!mounted) return;
+      Navigator.pop(context); // Close loading
+      
+      if (position == null) {
+        // Permission denied or location unavailable
+        _showLocationPermissionDialog();
+        return;
+      }
+      
+      // Show location info dialog
+      showDialog(
+        context: context,
+        builder: (context) => AlertDialog(
+          backgroundColor: const Color(0xFF1A1A2E),
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+          title: const Row(
+            children: [
+              Icon(Icons.location_on, color: Color(0xFFF59E0B)),
+              SizedBox(width: 12),
+              Text('Your Location', style: TextStyle(color: Colors.white)),
+            ],
+          ),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              _buildLocationInfoRow('Latitude', position.latitude.toStringAsFixed(6)),
+              const SizedBox(height: 12),
+              _buildLocationInfoRow('Longitude', position.longitude.toStringAsFixed(6)),
+              const SizedBox(height: 12),
+              _buildLocationInfoRow('Accuracy', '±${position.accuracy.toStringAsFixed(0)}m'),
+              const SizedBox(height: 16),
+              Container(
+                padding: const EdgeInsets.all(12),
+                decoration: BoxDecoration(
+                  color: const Color(0xFF10B981).withOpacity(0.1),
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(color: const Color(0xFF10B981).withOpacity(0.3)),
+                ),
+                child: Row(
+                  children: [
+                    const Icon(Icons.check_circle, color: Color(0xFF10B981), size: 20),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        'Location services active',
+                        style: TextStyle(color: const Color(0xFF10B981).withOpacity(0.9), fontSize: 13),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context),
+              child: const Text('Close', style: TextStyle(color: Color(0xFF6366F1))),
+            ),
+          ],
+        ),
+      );
+    } catch (e) {
+      if (mounted) {
+        Navigator.pop(context); // Close loading
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('Failed to get location: $e'),
+            backgroundColor: const Color(0xFFEF4444),
+          ),
+        );
+      }
+    }
+  }
+
+  Widget _buildLocationInfoRow(String label, String value) {
+    return Row(
+      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+      children: [
+        Text(label, style: TextStyle(color: Colors.white.withOpacity(0.6), fontSize: 14)),
+        Text(value, style: const TextStyle(color: Colors.white, fontSize: 14, fontWeight: FontWeight.w500)),
+      ],
+    );
+  }
+
+  void _showLocationPermissionDialog() {
+    showDialog(
+      context: context,
+      builder: (context) => AlertDialog(
+        backgroundColor: const Color(0xFF1A1A2E),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+        title: const Row(
+          children: [
+            Icon(Icons.location_off, color: Color(0xFFEF4444)),
+            SizedBox(width: 12),
+            Text('Location Required', style: TextStyle(color: Colors.white)),
+          ],
+        ),
+        content: Text(
+          'Please enable location services and grant permission to use this feature.',
+          style: TextStyle(color: Colors.white.withOpacity(0.7)),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: Text('Cancel', style: TextStyle(color: Colors.white.withOpacity(0.5))),
+          ),
+          ElevatedButton(
+            onPressed: () {
+              Navigator.pop(context);
+              locationService.openAppSettings();
+            },
+            style: ElevatedButton.styleFrom(
+              backgroundColor: const Color(0xFF6366F1),
+              foregroundColor: Colors.white,
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+            ),
+            child: const Text('Open Settings'),
+          ),
+        ],
+      ),
+    );
   }
 
   void _showLogoutDialog() {
@@ -200,6 +366,11 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     final dateFormat = DateFormat('EEEE, d MMMM yyyy');
     final timeFormat = DateFormat('HH:mm');
     final employeeName = ref.watch(currentEmployeeNameProvider);
+    
+    // Watch providers for real-time status
+    final checkInTime = ref.watch(checkInTimeProvider);
+    final checkOutTime = ref.watch(checkOutTimeProvider);
+    final isClockedIn = checkInTime != null;
 
     return Scaffold(
       body: Container(
@@ -221,27 +392,32 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                 padding: const EdgeInsets.all(20),
                 child: Row(
                   children: [
-                    // Profile Avatar
-                    Container(
-                      width: 50,
-                      height: 50,
-                      decoration: BoxDecoration(
-                        shape: BoxShape.circle,
-                        gradient: const LinearGradient(
-                          colors: [Color(0xFF6366F1), Color(0xFF8B5CF6)],
-                        ),
-                        boxShadow: [
-                          BoxShadow(
-                            color: const Color(0xFF6366F1).withOpacity(0.3),
-                            blurRadius: 10,
-                            spreadRadius: 2,
+                    // Profile Avatar - Clickable
+                    GestureDetector(
+                      onTap: () {
+                        context.push('/profile');
+                      },
+                      child: Container(
+                        width: 50,
+                        height: 50,
+                        decoration: BoxDecoration(
+                          shape: BoxShape.circle,
+                          gradient: const LinearGradient(
+                            colors: [Color(0xFF6366F1), Color(0xFF8B5CF6)],
                           ),
-                        ],
-                      ),
-                      child: const Icon(
-                        Icons.person,
-                        color: Colors.white,
-                        size: 26,
+                          boxShadow: [
+                            BoxShadow(
+                              color: const Color(0xFF6366F1).withOpacity(0.3),
+                              blurRadius: 10,
+                              spreadRadius: 2,
+                            ),
+                          ],
+                        ),
+                        child: const Icon(
+                          Icons.person,
+                          color: Colors.white,
+                          size: 26,
+                        ),
                       ),
                     ),
                     const SizedBox(width: 14),
@@ -348,20 +524,20 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                             
                             // Clock In/Out Button
                             GestureDetector(
-                              onTap: _handleClockInOut,
+                              onTap: () => _handleClockInOut(isClockedIn),
                               child: Container(
                                 padding: const EdgeInsets.symmetric(
                                   horizontal: 40,
                                   vertical: 16,
                                 ),
                                 decoration: BoxDecoration(
-                                  color: _isClockedIn
+                                  color: isClockedIn
                                       ? const Color(0xFFEF4444)
                                       : Colors.white,
                                   borderRadius: BorderRadius.circular(50),
                                   boxShadow: [
                                     BoxShadow(
-                                      color: (_isClockedIn
+                                      color: (isClockedIn
                                               ? const Color(0xFFEF4444)
                                               : Colors.white)
                                           .withOpacity(0.3),
@@ -374,20 +550,20 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                                   mainAxisSize: MainAxisSize.min,
                                   children: [
                                     Icon(
-                                      _isClockedIn
+                                      isClockedIn
                                           ? Icons.logout
                                           : Icons.login,
-                                      color: _isClockedIn
+                                      color: isClockedIn
                                           ? Colors.white
                                           : const Color(0xFF6366F1),
                                     ),
                                     const SizedBox(width: 10),
                                     Text(
-                                      _isClockedIn ? 'Clock Out' : 'Clock In',
+                                      isClockedIn ? 'Clock Out' : 'Clock In',
                                       style: TextStyle(
                                         fontSize: 18,
                                         fontWeight: FontWeight.bold,
-                                        color: _isClockedIn
+                                        color: isClockedIn
                                             ? Colors.white
                                             : const Color(0xFF6366F1),
                                       ),
@@ -403,7 +579,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                       const SizedBox(height: 24),
 
                       // Status Card
-                      if (_isClockedIn && _clockInTime != null)
+                      if (isClockedIn && checkInTime != null)
                         Container(
                           width: double.infinity,
                           padding: const EdgeInsets.all(20),
@@ -442,7 +618,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                                       ),
                                     ),
                                     Text(
-                                      'Since ${timeFormat.format(_clockInTime!)}',
+                                      'Since ${timeFormat.format(checkInTime)}',
                                       style: TextStyle(
                                         fontSize: 14,
                                         color: Colors.white.withOpacity(0.6),
@@ -455,7 +631,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                               StreamBuilder(
                                 stream: Stream.periodic(
                                   const Duration(seconds: 1),
-                                  (_) => DateTime.now().difference(_clockInTime!),
+                                  (_) => DateTime.now().difference(checkInTime),
                                 ),
                                 builder: (context, snapshot) {
                                   final duration = snapshot.data ?? Duration.zero;
@@ -498,9 +674,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                               icon: Icons.location_on_outlined,
                               label: 'Location',
                               color: const Color(0xFFF59E0B),
-                              onTap: () {
-                                // TODO: Show location
-                              },
+                              onTap: _showLocationDialog,
                             ),
                           ),
                           const SizedBox(width: 16),
@@ -511,7 +685,6 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                               color: const Color(0xFF10B981),
                               onTap: () {
                                 context.push('/employees');
-                                // TODO: Navigate to profile
                               },
                             ),
                           ),
@@ -547,8 +720,8 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                               children: [
                                 _buildSummaryItem(
                                   label: 'Check In',
-                                  value: _clockInTime != null
-                                      ? timeFormat.format(_clockInTime!)
+                                  value: checkInTime != null
+                                      ? timeFormat.format(checkInTime)
                                       : '--:--',
                                   icon: Icons.login,
                                   color: const Color(0xFF10B981),
@@ -560,7 +733,9 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                                 ),
                                 _buildSummaryItem(
                                   label: 'Check Out',
-                                  value: '--:--',
+                                  value: checkOutTime != null
+                                     ? timeFormat.format(checkOutTime)
+                                     : '--:--',
                                   icon: Icons.logout,
                                   color: const Color(0xFFEF4444),
                                 ),

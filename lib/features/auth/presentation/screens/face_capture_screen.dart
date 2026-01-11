@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import '../../../../core/services/api_service.dart';
+import '../../../../core/services/location_service.dart';
 import '../../../../core/providers/auth_provider.dart';
 
 /// Camera screen for face capture - used for both registration and verification
@@ -216,12 +217,30 @@ class _FaceCaptureScreenState extends ConsumerState<FaceCaptureScreen>
         _statusMessage = '✗ ${result.message}';
       }
     });
+
+    // If verification successful, set auth state and navigate to home
+    if (result.verified && result.employeeId != null && result.employeeName != null) {
+      ref.read(authProvider.notifier).setEmployeeFromClockIn(
+        result.employeeId!,
+        result.employeeName!,
+      );
+      
+      await Future.delayed(const Duration(seconds: 2));
+      if (mounted) {
+        context.go('/home');
+      }
+    }
   }
 
   Future<void> _clockIn(Uint8List imageBytes) async {
+    // Try to get location (non-blocking, optional)
+    final position = await locationService.getCurrentPosition();
+    
     final result = await faceLockApi.clockIn(
       imageBytes: imageBytes,
       requireSmile: true, // Enable active liveness check
+      latitude: position?.latitude,
+      longitude: position?.longitude,
     );
 
     setState(() {
@@ -233,6 +252,9 @@ class _FaceCaptureScreenState extends ConsumerState<FaceCaptureScreen>
         _statusMessage = '✓ Clock-in successful!\n${result.employeeName}\n${result.clockInTime?.toString().substring(11, 16) ?? ''}';
         if (result.isLate) {
           _statusMessage += '\n(Late)';
+        }
+        if (position != null) {
+          _statusMessage += '\n📍 Location recorded';
         }
       } else {
         _statusMessage = '✗ ${result.message}';
@@ -246,8 +268,9 @@ class _FaceCaptureScreenState extends ConsumerState<FaceCaptureScreen>
         result.employeeName!,
       );
       
-      // Update check-in time
+      // Update check-in time and persist
       ref.read(checkInTimeProvider.notifier).state = result.clockInTime;
+      await persistCheckInTime(result.clockInTime);
       
       await Future.delayed(const Duration(seconds: 2));
       if (mounted) {
@@ -257,8 +280,13 @@ class _FaceCaptureScreenState extends ConsumerState<FaceCaptureScreen>
   }
 
   Future<void> _clockOut(Uint8List imageBytes) async {
+    // Try to get location (non-blocking, optional)
+    final position = await locationService.getCurrentPosition();
+    
     final result = await faceLockApi.clockOut(
       imageBytes: imageBytes,
+      latitude: position?.latitude,
+      longitude: position?.longitude,
     );
 
     setState(() {
@@ -267,13 +295,23 @@ class _FaceCaptureScreenState extends ConsumerState<FaceCaptureScreen>
       _resultMessage = result.message;
       
       if (result.success) {
-        _statusMessage = '✓ Clock-out successful!\n${result.employeeName}';
+        _statusMessage = '✓ Clock-out successful!\n${result.employeeName}\n${result.clockOutTime?.toString().substring(11, 16) ?? ''}';
+        if (position != null) {
+          _statusMessage += '\n📍 Location recorded';
+        }
       } else {
         _statusMessage = '✗ ${result.message}';
       }
     });
 
     if (result.success) {
+      // Update check-out time and reset check-in time
+      ref.read(checkOutTimeProvider.notifier).state = result.clockOutTime ?? DateTime.now();
+      ref.read(checkInTimeProvider.notifier).state = null; // Reset for next day
+      
+      // Persist to storage
+      await persistCheckOutTime(result.clockOutTime);
+      
       await Future.delayed(const Duration(seconds: 2));
       if (mounted) {
         context.go('/home');

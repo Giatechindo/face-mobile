@@ -7,6 +7,7 @@ import '../../features/auth/presentation/screens/face_capture_screen.dart';
 import '../../features/auth/presentation/screens/employee_select_screen.dart';
 import '../../features/attendance/presentation/screens/home_screen.dart';
 import '../../features/attendance/presentation/screens/history_screen.dart';
+import '../../features/profile/presentation/screens/profile_screen.dart';
 
 part 'app_router.g.dart';
 
@@ -26,6 +27,11 @@ GoRouter router(RouterRef ref) {
       GoRoute(
         path: '/home',
         builder: (context, state) => const HomeScreen(),
+      ),
+      // Profile page
+      GoRoute(
+        path: '/profile',
+        builder: (context, state) => const ProfileScreen(),
       ),
       // Employee selection for registration
       GoRoute(

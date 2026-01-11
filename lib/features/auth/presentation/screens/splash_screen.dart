@@ -1,14 +1,17 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import '../../../../core/providers/auth_provider.dart';
+import '../../../../core/services/storage_service.dart';
 
-class SplashScreen extends StatefulWidget {
+class SplashScreen extends ConsumerStatefulWidget {
   const SplashScreen({super.key});
 
   @override
-  State<SplashScreen> createState() => _SplashScreenState();
+  ConsumerState<SplashScreen> createState() => _SplashScreenState();
 }
 
-class _SplashScreenState extends State<SplashScreen>
+class _SplashScreenState extends ConsumerState<SplashScreen>
     with SingleTickerProviderStateMixin {
   late AnimationController _controller;
   late Animation<double> _fadeAnimation;
@@ -46,12 +49,36 @@ class _SplashScreenState extends State<SplashScreen>
 
     _controller.forward();
 
-    // Navigate to login after animation
-    Future.delayed(const Duration(seconds: 3), () {
-      if (mounted) {
-        context.go('/login');
-      }
-    });
+    // Restore state and navigate
+    _initializeAndNavigate();
+  }
+
+  Future<void> _initializeAndNavigate() async {
+    // Wait for animation to show
+    await Future.delayed(const Duration(seconds: 2));
+    
+    // Restore auth state from storage
+    await ref.read(authProvider.notifier).restoreFromStorage();
+    
+    // Restore attendance times
+    final times = await restoreAttendanceTimes();
+    if (times['checkIn'] != null) {
+      ref.read(checkInTimeProvider.notifier).state = times['checkIn'];
+    }
+    if (times['checkOut'] != null) {
+      ref.read(checkOutTimeProvider.notifier).state = times['checkOut'];
+    }
+    
+    if (!mounted) return;
+    
+    // Check if user is logged in
+    final isLoggedIn = storageService.getEmployeeId() != null;
+    
+    if (isLoggedIn) {
+      context.go('/home');
+    } else {
+      context.go('/login');
+    }
   }
 
   @override

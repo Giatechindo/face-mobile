@@ -1,6 +1,9 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import '../../../../core/providers/auth_provider.dart';
+import '../../../../core/services/api_service.dart';
 
 class LoginScreen extends ConsumerStatefulWidget {
   const LoginScreen({super.key});
@@ -35,15 +38,247 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
   }
 
   void _startFaceRecognition() {
-    setState(() => _isScanning = true);
+    // Add haptic feedback
+    HapticFeedback.mediumImpact();
     
-    // Simulate face recognition process
-    Future.delayed(const Duration(seconds: 2), () {
-      if (mounted) {
-        setState(() => _isScanning = false);
-        context.go('/home');
-      }
-    });
+    // Navigate to clock-in screen for actual face verification
+    context.push('/clock-in');
+  }
+
+  void _showLoginWithIdDialog() {
+    final idController = TextEditingController();
+    
+    showDialog(
+      context: context,
+      builder: (context) => AlertDialog(
+        backgroundColor: const Color(0xFF1A1A2E),
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(20),
+        ),
+        title: const Row(
+          children: [
+            Icon(Icons.badge_outlined, color: Color(0xFF6366F1)),
+            SizedBox(width: 12),
+            Text(
+              'Login with ID',
+              style: TextStyle(color: Colors.white, fontSize: 18),
+            ),
+          ],
+        ),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(
+              'Enter your Employee ID to login without face verification.',
+              style: TextStyle(
+                color: Colors.white.withOpacity(0.7),
+                fontSize: 14,
+              ),
+            ),
+            const SizedBox(height: 20),
+            TextField(
+              controller: idController,
+              style: const TextStyle(color: Colors.white),
+              textCapitalization: TextCapitalization.characters,
+              decoration: InputDecoration(
+                labelText: 'Employee ID',
+                labelStyle: TextStyle(color: Colors.white.withOpacity(0.5)),
+                hintText: 'e.g. EMP001',
+                hintStyle: TextStyle(color: Colors.white.withOpacity(0.3)),
+                prefixIcon: Icon(
+                  Icons.person_outline,
+                  color: Colors.white.withOpacity(0.5),
+                ),
+                filled: true,
+                fillColor: Colors.white.withOpacity(0.05),
+                border: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(12),
+                  borderSide: BorderSide.none,
+                ),
+                focusedBorder: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(12),
+                  borderSide: const BorderSide(color: Color(0xFF6366F1)),
+                ),
+              ),
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: Text(
+              'Cancel',
+              style: TextStyle(color: Colors.white.withOpacity(0.5)),
+            ),
+          ),
+          ElevatedButton(
+            onPressed: () async {
+              final employeeId = idController.text.trim();
+              if (employeeId.isEmpty) {
+                ScaffoldMessenger.of(context).showSnackBar(
+                  const SnackBar(
+                    content: Text('Please enter your Employee ID'),
+                    backgroundColor: Color(0xFFEF4444),
+                  ),
+                );
+                return;
+              }
+              
+              Navigator.pop(context); // Close dialog
+              
+              // Show loading
+              _showLoadingDialog();
+              
+              try {
+                // Verify employee exists
+                final employee = await faceLockApi.getEmployee(employeeId);
+                
+                if (mounted) {
+                  Navigator.pop(context); // Close loading
+                  
+                  // Set auth state
+                  ref.read(authProvider.notifier).setEmployeeFromClockIn(
+                    employee.employeeId,
+                    employee.fullName,
+                  );
+                  
+                  // Navigate to home
+                  context.go('/home');
+                }
+              } catch (e) {
+                if (mounted) {
+                  Navigator.pop(context); // Close loading
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    SnackBar(
+                      content: Text('Employee not found: $employeeId'),
+                      backgroundColor: const Color(0xFFEF4444),
+                    ),
+                  );
+                }
+              }
+            },
+            style: ElevatedButton.styleFrom(
+              backgroundColor: const Color(0xFF6366F1),
+              foregroundColor: Colors.white,
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(12),
+              ),
+            ),
+            child: const Text('Login'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  void _showLoadingDialog() {
+    showDialog(
+      context: context,
+      barrierDismissible: false,
+      builder: (context) => const Center(
+        child: CircularProgressIndicator(color: Color(0xFF6366F1)),
+      ),
+    );
+  }
+
+  void _showAdminPinDialog() {
+    final pinController = TextEditingController();
+    const adminPin = '1234'; // Default admin PIN - change in production
+    
+    showDialog(
+      context: context,
+      builder: (context) => AlertDialog(
+        backgroundColor: const Color(0xFF1A1A2E),
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(20),
+        ),
+        title: const Row(
+          children: [
+            Icon(Icons.admin_panel_settings, color: Color(0xFFF59E0B)),
+            SizedBox(width: 12),
+            Text(
+              'Admin Mode',
+              style: TextStyle(color: Colors.white, fontSize: 18),
+            ),
+          ],
+        ),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(
+              'Enter Admin PIN to access employee registration and management.',
+              style: TextStyle(
+                color: Colors.white.withOpacity(0.7),
+                fontSize: 14,
+              ),
+            ),
+            const SizedBox(height: 20),
+            TextField(
+              controller: pinController,
+              obscureText: true,
+              keyboardType: TextInputType.number,
+              maxLength: 4,
+              style: const TextStyle(color: Colors.white, letterSpacing: 8),
+              textAlign: TextAlign.center,
+              decoration: InputDecoration(
+                labelText: 'Admin PIN',
+                labelStyle: TextStyle(color: Colors.white.withOpacity(0.5)),
+                counterText: '',
+                prefixIcon: Icon(
+                  Icons.lock_outline,
+                  color: Colors.white.withOpacity(0.5),
+                ),
+                filled: true,
+                fillColor: Colors.white.withOpacity(0.05),
+                border: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(12),
+                  borderSide: BorderSide.none,
+                ),
+                focusedBorder: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(12),
+                  borderSide: const BorderSide(color: Color(0xFFF59E0B)),
+                ),
+              ),
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: Text(
+              'Cancel',
+              style: TextStyle(color: Colors.white.withOpacity(0.5)),
+            ),
+          ),
+          ElevatedButton(
+            onPressed: () {
+              if (pinController.text == adminPin) {
+                Navigator.pop(context);
+                HapticFeedback.heavyImpact();
+                // Navigate to employee management screen
+                context.push('/employees');
+              } else {
+                HapticFeedback.heavyImpact();
+                ScaffoldMessenger.of(context).showSnackBar(
+                  const SnackBar(
+                    content: Text('Invalid PIN'),
+                    backgroundColor: Color(0xFFEF4444),
+                  ),
+                );
+              }
+            },
+            style: ElevatedButton.styleFrom(
+              backgroundColor: const Color(0xFFF59E0B),
+              foregroundColor: Colors.white,
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(12),
+              ),
+            ),
+            child: const Text('Enter'),
+          ),
+        ],
+      ),
+    );
   }
 
   @override
@@ -247,9 +482,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
                   
                   // Employee ID Login Option
                   TextButton(
-                    onPressed: () {
-                      // TODO: Navigate to manual login
-                    },
+                    onPressed: _showLoginWithIdDialog,
                     child: RichText(
                       text: TextSpan(
                         style: TextStyle(
@@ -270,7 +503,26 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
                     ),
                   ),
                   
-                  const SizedBox(height: 30),
+                  const SizedBox(height: 8),
+                  
+                  // Admin Setup Mode
+                  TextButton.icon(
+                    onPressed: _showAdminPinDialog,
+                    icon: Icon(
+                      Icons.admin_panel_settings,
+                      size: 18,
+                      color: Colors.white.withOpacity(0.4),
+                    ),
+                    label: Text(
+                      'Admin / Setup',
+                      style: TextStyle(
+                        fontSize: 13,
+                        color: Colors.white.withOpacity(0.4),
+                      ),
+                    ),
+                  ),
+                  
+                  const SizedBox(height: 20),
                 ],
               ),
             ),

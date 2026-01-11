@@ -1,9 +1,13 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:intl/intl.dart';
 import '../../../../core/providers/auth_provider.dart';
 import '../../../../core/services/api_service.dart';
+import '../../../../core/theme/app_theme.dart';
+import '../../../../core/widgets/empty_state.dart';
+import '../../../../core/widgets/skeleton_loader.dart';
 
 class HistoryScreen extends ConsumerStatefulWidget {
   const HistoryScreen({super.key});
@@ -73,53 +77,62 @@ class _HistoryScreenState extends ConsumerState<HistoryScreen> {
 
   Widget _buildBody() {
     if (_isLoading) {
-      return const Center(child: CircularProgressIndicator(color: Color(0xFF6366F1)));
+      // Skeleton loading state
+      return Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          children: List.generate(
+            6,
+            (index) => const Padding(
+              padding: EdgeInsets.only(bottom: 12),
+              child: SkeletonHistoryItem(),
+            ),
+          ),
+        ),
+      );
     }
 
     if (_error != null) {
-      return Center(
-        child: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            const Icon(Icons.error_outline, color: Color(0xFFEF4444), size: 48),
-            const SizedBox(height: 16),
-            Text(
-              _error!,
-              style: TextStyle(color: Colors.white.withOpacity(0.7)),
-              textAlign: TextAlign.center,
-            ),
-            const SizedBox(height: 24),
-            ElevatedButton(
-              onPressed: () {
-                setState(() {
-                  _isLoading = true;
-                  _error = null;
-                });
-                _loadHistory();
-              },
-              child: const Text('Retry'),
-            ),
-          ],
-        ),
+      return EmptyState.error(
+        message: _error,
+        onRetry: () {
+          HapticFeedback.lightImpact();
+          setState(() {
+            _isLoading = true;
+            _error = null;
+          });
+          _loadHistory();
+        },
       );
     }
 
     if (_records.isEmpty) {
-      return Center(
-        child: Text(
-          'No attendance records found.',
-          style: TextStyle(color: Colors.white.withOpacity(0.5)),
-        ),
+      return EmptyState.noHistory(
+        onRefresh: () {
+          HapticFeedback.lightImpact();
+          setState(() => _isLoading = true);
+          _loadHistory();
+        },
       );
     }
 
-    return ListView.builder(
-      padding: const EdgeInsets.all(16),
-      itemCount: _records.length,
-      itemBuilder: (context, index) {
-        final record = _records[index];
-        return _buildHistoryCard(record);
+    // Pull to refresh with list
+    return RefreshIndicator(
+      onRefresh: () async {
+        HapticFeedback.mediumImpact();
+        await _loadHistory();
       },
+      color: AppColors.primary,
+      backgroundColor: AppColors.background,
+      child: ListView.builder(
+        physics: const AlwaysScrollableScrollPhysics(),
+        padding: const EdgeInsets.all(16),
+        itemCount: _records.length,
+        itemBuilder: (context, index) {
+          final record = _records[index];
+          return _buildHistoryCard(record);
+        },
+      ),
     );
   }
 

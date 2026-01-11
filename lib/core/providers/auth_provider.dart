@@ -1,5 +1,6 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../services/api_service.dart';
+import '../services/storage_service.dart';
 
 /// Auth state to track logged in user
 class AuthState {
@@ -34,6 +35,25 @@ class AuthState {
 class AuthNotifier extends StateNotifier<AuthState> {
   AuthNotifier() : super(const AuthState());
 
+  /// Restore auth state from storage
+  Future<void> restoreFromStorage() async {
+    final employeeId = storageService.getEmployeeId();
+    final employeeName = storageService.getEmployeeName();
+    
+    if (employeeId != null && employeeName != null) {
+      state = state.copyWith(
+        currentEmployee: Employee(
+          id: '',  // UUID not needed for restored session
+          employeeId: employeeId,
+          fullName: employeeName,
+          isActive: true,
+          hasFaceRegistered: true,
+        ),
+        isLoggedIn: true,
+      );
+    }
+  }
+
   /// Login with employee ID (for demo - skip face verification)
   Future<bool> loginWithEmployeeId(String employeeId) async {
     state = state.copyWith(isLoading: true, error: null);
@@ -44,6 +64,10 @@ class AuthNotifier extends StateNotifier<AuthState> {
         (e) => e.employeeId == employeeId,
         orElse: () => throw Exception('Employee not found'),
       );
+      
+      // Persist to storage
+      await storageService.setEmployeeId(employee.employeeId);
+      await storageService.setEmployeeName(employee.fullName);
       
       state = state.copyWith(
         currentEmployee: employee,
@@ -77,6 +101,10 @@ class AuthNotifier extends StateNotifier<AuthState> {
         orElse: () => throw Exception('Employee not found'),
       );
       
+      // Persist to storage
+      await storageService.setEmployeeId(employee.employeeId);
+      await storageService.setEmployeeName(employee.fullName);
+      
       state = state.copyWith(
         currentEmployee: employee,
         isLoggedIn: true,
@@ -93,7 +121,10 @@ class AuthNotifier extends StateNotifier<AuthState> {
   }
 
   /// Set current employee after successful clock-in
-  void setEmployee(Employee employee) {
+  void setEmployee(Employee employee) async {
+    await storageService.setEmployeeId(employee.employeeId);
+    await storageService.setEmployeeName(employee.fullName);
+    
     state = state.copyWith(
       currentEmployee: employee,
       isLoggedIn: true,
@@ -101,10 +132,14 @@ class AuthNotifier extends StateNotifier<AuthState> {
   }
 
   /// Update current employee from clock-in result
-  void setEmployeeFromClockIn(String employeeId, String employeeName) {
+  void setEmployeeFromClockIn(String employeeId, String employeeName) async {
+    // Persist to storage
+    await storageService.setEmployeeId(employeeId);
+    await storageService.setEmployeeName(employeeName);
+    
     state = state.copyWith(
       currentEmployee: Employee(
-        id: 0,
+        id: '',  // UUID not needed for clock-in session
         employeeId: employeeId,
         fullName: employeeName,
         isActive: true,
@@ -115,7 +150,8 @@ class AuthNotifier extends StateNotifier<AuthState> {
   }
 
   /// Logout
-  void logout() {
+  void logout() async {
+    await storageService.clearAuth();
     state = const AuthState();
   }
 }
@@ -137,5 +173,35 @@ final currentEmployeeIdProvider = Provider<String?>((ref) {
   return authState.currentEmployee?.employeeId;
 });
 
+/// Check-in time provider with persistence
 final checkInTimeProvider = StateProvider<DateTime?>((ref) => null);
 final checkOutTimeProvider = StateProvider<DateTime?>((ref) => null);
+
+/// Helper to persist check-in time
+Future<void> persistCheckInTime(DateTime? time) async {
+  await storageService.setCheckInTime(time);
+  if (time != null) {
+    final today = DateTime.now().toIso8601String().substring(0, 10);
+    await storageService.setLastCheckInDate(today);
+  }
+}
+
+/// Helper to persist check-out time
+Future<void> persistCheckOutTime(DateTime? time) async {
+  await storageService.setCheckOutTime(time);
+}
+
+/// Restore attendance times from storage
+Future<Map<String, DateTime?>> restoreAttendanceTimes() async {
+  // Check if it's a new day - if so, clear old attendance
+  if (storageService.isNewDay()) {
+    await storageService.clearAttendance();
+    return {'checkIn': null, 'checkOut': null};
+  }
+  
+  return {
+    'checkIn': storageService.getCheckInTime(),
+    'checkOut': storageService.getCheckOutTime(),
+  };
+}
+
